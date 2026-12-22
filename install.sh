@@ -78,25 +78,13 @@ while IFS= read -r -d '' bin_file; do
   fi
 done < <(find "$TMP_DIR/repo/bin" -type f -print0)
 
-echo "Поиск соответствующих RPM-пакетов в системе и репозиториях Fedora (подождите)..."
-mapfile -t REQUIRED_PACKAGES < <(
-  {
-    if [[ ${#FOUND_LIBS[@]} -gt 0 ]]; then
-      printf "%s\n" "${FOUND_LIBS[@]}" | sort -u | xargs -r rpm -qf --qf '%{NAME}\n' 2>/dev/null || true
-    fi
-
-    if [[ ${#MISSING_LIBS[@]} -gt 0 ]]; then
-      mapfile -t WHATPROVIDES_ARGS < <(printf "*/%s\n" "${MISSING_LIBS[@]}" | sort -u)
-      dnf repoquery --arch=x86_64 --qf '%{NAME}\n' --whatprovides "${WHATPROVIDES_ARGS[@]}" 2>/dev/null || true
-    fi
-  } | sort -u
-)
-
-if [[ ${#REQUIRED_PACKAGES[@]} -gt 0 ]]; then
-  echo -e "${YELLOW}Установка зависимостей:${NC} ${REQUIRED_PACKAGES[*]}"
-  dnf install -y "${REQUIRED_PACKAGES[@]}"
+# Устанавливаем недостающие библиотеки напрямую по их именам (без долгого repoquery)
+if [[ ${#MISSING_LIBS[@]} -gt 0 ]]; then
+  mapfile -t MISSING_TARGETS < <(printf "*/%s\n" "${MISSING_LIBS[@]}" | sort -u)
+  echo -e "${YELLOW}Установка недостающих библиотек:${NC} ${MISSING_TARGETS[*]}"
+  dnf install -y "${MISSING_TARGETS[@]}"
 else
-  echo -e "${GREEN}Дополнительные пакеты не требуются.${NC}"
+  echo -e "${GREEN}Все системные библиотеки для бинарников уже присутствуют в системе.${NC}"
 fi
 
 echo "=== 3. Настройка ReGreet (greetd + Niri) ==="
@@ -106,8 +94,12 @@ install -Dm755 "$TMP_DIR/repo/bin/regreet/regreet" /usr/local/bin/regreet
 install -Dm755 "$TMP_DIR/repo/bin/niri/niri" /usr/local/bin/niri
 restorecon -v /usr/local/bin/regreet /usr/local/bin/niri || true
 
+# В Fedora пакет greetd создаёт пользователя greetd (проверяем также greeter на всякий случай)
+GREETER_USER="greetd"
+id -u greeter &>/dev/null && GREETER_USER="greeter"
+
 mkdir -p /var/lib/regreet /var/log/regreet
-chown -R greeter:greeter /var/lib/regreet /var/log/regreet
+chown -R "$GREETER_USER:$GREETER_USER" /var/lib/regreet /var/log/regreet
 
 mkdir -p /etc/greetd
 cat > /etc/greetd/niri.kdl <<'EOF'
@@ -118,13 +110,13 @@ hotkey-overlay {
 }
 EOF
 
-cat > /etc/greetd/config.toml <<'EOF'
+cat > /etc/greetd/config.toml <<EOF
 [terminal]
 vt = 2
 
 [default_session]
 command = "env GTK_USE_PORTAL=0 GDK_DEBUG=no-portals dbus-run-session /usr/local/bin/niri --config /etc/greetd/niri.kdl"
-user = "greeter"
+user = "$GREETER_USER"
 EOF
 
 systemctl disable gdm sddm lightdm 2>/dev/null || true
