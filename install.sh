@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ВНИМАНИЕ: замени \. на обычную точку . в адресе репозитория
-REPO_URL="https://github\.com/DistroHopp/rustni\.git"
+REPO_URL="https://github.com/DistroHopp/rustni.git"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
@@ -48,8 +48,8 @@ fi
 read -rp "Подключить репозитории RPM Fusion (Free и Nonfree)? [y/N]: " enable_fusion < /dev/tty
 if [[ "${enable_fusion,,}" =~ ^(y|yes|д|да)$ ]]; then
   dnf install -y \
-    "https://download1\.rpmfusion\.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora)\.noarch\.rpm" \
-    "https://download1\.rpmfusion\.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora)\.noarch\.rpm"
+    "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
+    "https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
   echo -e "${GREEN}Репозитории RPM Fusion подключены.${NC}"
 fi
 
