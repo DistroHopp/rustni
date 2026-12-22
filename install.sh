@@ -86,7 +86,7 @@ else
 fi
 
 echo "=== 3. Установка графических драйверов (Mesa/Intel) и настройка ReGreet ==="
-dnf install -y mesa-dri-drivers mesa-vulkan-drivers mesa-libEGL libva-intel-driver greetd dbus-daemon
+dnf install -y mesa-dri-drivers mesa-vulkan-drivers mesa-libEGL mesa-libwayland-egl libva-intel-driver wayland-devel greetd dbus-daemon
 dnf install -y intel-media-driver 2>/dev/null || true
 
 install -Dm755 "$REPO_DIR/bin/regreet/regreet" /usr/local/bin/regreet
