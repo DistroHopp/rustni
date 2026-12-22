@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ВНИМАНИЕ: замени \. на обычную точку . в адресе репозитория
-REPO_URL="https://github.com/DistroHopp/rustni.git"
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+# Определяем корневую директорию склонированного репозитория
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -13,7 +11,7 @@ NC='\033[0m'
 
 # Проверка запуска от root и определение реального пользователя
 if [[ $EUID -ne 0 ]]; then
-  echo -e "${RED}Ошибка: запустите скрипт от имени root (через sudo).${NC}"
+  echo -e "${RED}Ошибка: запустите скрипт от имени root (через sudo ./install.sh).${NC}"
   exit 1
 fi
 
@@ -22,11 +20,15 @@ if [[ -z "${SUDO_USER:-}" || "$SUDO_USER" == "root" ]]; then
   exit 1
 fi
 
+if [[ ! -d "$REPO_DIR/bin" || ! -d "$REPO_DIR/assets" ]]; then
+  echo -e "${RED}Ошибка: папки bin/ или assets/ не найдены рядом со скриптом.${NC}"
+  exit 1
+fi
+
 TARGET_USER="$SUDO_USER"
 TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
-chown "$TARGET_USER:$TARGET_USER" "$TMP_DIR"
 
-echo "=== 1. Проверка Fedora, настройка репозиториев и базовых утилит ==="
+echo "=== 1. Проверка Fedora и настройка репозиториев ==="
 if [[ ! -f /etc/os-release ]] || ! grep -q '^ID=fedora$' /etc/os-release; then
   echo -e "${RED}Ошибка: не доступный дистрибутив${NC}"
   exit 1
@@ -48,19 +50,20 @@ fi
 read -rp "Подключить репозитории RPM Fusion (Free и Nonfree)? [y/N]: " enable_fusion < /dev/tty
 if [[ "${enable_fusion,,}" =~ ^(y|yes|д|да)$ ]]; then
   dnf install -y \
-    "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
-    "https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
+    "https://download1\.rpmfusion\.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora)\.noarch\.rpm" \
+    "https://download1\.rpmfusion\.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora)\.noarch\.rpm"
   echo -e "${GREEN}Репозитории RPM Fusion подключены.${NC}"
 fi
 
-dnf install -y git git-lfs file
-sudo -u "$TARGET_USER" git lfs install
+dnf install -y file
 
-echo "=== 2. Клонирование репозитория и установка зависимостей бинарников ==="
-sudo -u "$TARGET_USER" git clone "$REPO_URL" "$TMP_DIR/repo"
-(cd "$TMP_DIR/repo" && sudo -u "$TARGET_USER" git lfs pull)
+echo "=== 2. Проверка LFS-файлов и установка зависимостей бинарников ==="
+# Убеждаемся, что все бинарники в bin/ действительно скачаны через Git LFS, а не являются текстовыми указателями
+if head -n 1 "$REPO_DIR/bin/niri/niri" 2>/dev/null | grep -q "git-lfs"; then
+  echo -e "${RED}Ошибка: бинарники не скачаны (обнаружены указатели Git LFS). Выполните: git lfs install && git lfs pull${NC}"
+  exit 1
+fi
 
-FOUND_LIBS=()
 MISSING_LIBS=()
 
 while IFS= read -r -d '' bin_file; do
@@ -70,15 +73,11 @@ while IFS= read -r -d '' bin_file; do
       if [[ "$line" == *"not found"* ]]; then
         lib_name="$(awk '{print $1}' <<< "$line")"
         MISSING_LIBS+=("$lib_name")
-      elif [[ "$line" == *"=> /"* ]]; then
-        lib_path="$(awk '{print $3}' <<< "$line")"
-        [[ -e "$lib_path" ]] && FOUND_LIBS+=("$lib_path")
       fi
     done < <(ldd "$bin_file" 2>/dev/null || true)
   fi
-done < <(find "$TMP_DIR/repo/bin" -type f -print0)
+done < <(find "$REPO_DIR/bin" -type f -print0)
 
-# Устанавливаем недостающие библиотеки напрямую по их именам (без долгого repoquery)
 if [[ ${#MISSING_LIBS[@]} -gt 0 ]]; then
   mapfile -t MISSING_TARGETS < <(printf "*/%s\n" "${MISSING_LIBS[@]}" | sort -u)
   echo -e "${YELLOW}Установка недостающих библиотек:${NC} ${MISSING_TARGETS[*]}"
@@ -90,11 +89,10 @@ fi
 echo "=== 3. Настройка ReGreet (greetd + Niri) ==="
 dnf install -y greetd
 
-install -Dm755 "$TMP_DIR/repo/bin/regreet/regreet" /usr/local/bin/regreet
-install -Dm755 "$TMP_DIR/repo/bin/niri/niri" /usr/local/bin/niri
+install -Dm755 "$REPO_DIR/bin/regreet/regreet" /usr/local/bin/regreet
+install -Dm755 "$REPO_DIR/bin/niri/niri" /usr/local/bin/niri
 restorecon -v /usr/local/bin/regreet /usr/local/bin/niri || true
 
-# В Fedora пакет greetd создаёт пользователя greetd (проверяем также greeter на всякий случай)
 GREETER_USER="greetd"
 id -u greeter &>/dev/null && GREETER_USER="greeter"
 
@@ -123,15 +121,15 @@ systemctl disable gdm sddm lightdm 2>/dev/null || true
 systemctl enable greetd.service
 
 echo "=== 4. Установка и настройка Wayle ==="
-install -Dm755 "$TMP_DIR/repo/bin/wayle/wayle" /usr/local/bin/wayle
-install -Dm755 "$TMP_DIR/repo/bin/wayle/wayle-settings" /usr/local/bin/wayle-settings
+install -Dm755 "$REPO_DIR/bin/wayle/wayle" /usr/local/bin/wayle
+install -Dm755 "$REPO_DIR/bin/wayle/wayle-settings" /usr/local/bin/wayle-settings
 restorecon -v /usr/local/bin/wayle /usr/local/bin/wayle-settings || true
 
 dnf install -y pipewire-pulseaudio wireplumber NetworkManager bluez upower power-profiles-daemon
 systemctl enable --now bluetooth NetworkManager upower power-profiles-daemon 2>/dev/null || true
 
 mkdir -p "$TARGET_HOME/.local/share/wayle/icons" "$TARGET_HOME/.config/wayle"
-cp -r "$TMP_DIR/repo/assets/wayle/icons/." "$TARGET_HOME/.local/share/wayle/icons/"
+cp -r "$REPO_DIR/assets/wayle/icons/." "$TARGET_HOME/.local/share/wayle/icons/"
 chown -R "$TARGET_USER:$TARGET_USER" "$TARGET_HOME/.local/share/wayle" "$TARGET_HOME/.config/wayle"
 sudo -u "$TARGET_USER" gtk-update-icon-cache -f -t "$TARGET_HOME/.local/share/wayle/icons/hicolor" 2>/dev/null || true
 
@@ -139,51 +137,51 @@ echo "=== 5. Настройка XDG и установка xdg-desktop-portal-gpu
 dnf install -y xdg-desktop-portal xdg-desktop-portal-gtk
 dnf install -y oo7-daemon oo7-portal 2>/dev/null || echo -e "${YELLOW}Пакеты oo7 не найдены в этой версии Fedora — пропускаем.${NC}"
 
-install -Dm755 "$TMP_DIR/repo/bin/xdg/xdg-desktop-portal-gpui" /usr/lib/xdg-desktop-portal-gpui
+install -Dm755 "$REPO_DIR/bin/xdg/xdg-desktop-portal-gpui" /usr/lib/xdg-desktop-portal-gpui
 restorecon -v /usr/lib/xdg-desktop-portal-gpui || true
 
-install -Dm644 "$TMP_DIR/repo/assets/xdg/gpui.portal" /usr/share/xdg-desktop-portal/portals/gpui.portal
-install -Dm644 "$TMP_DIR/repo/assets/xdg/org.freedesktop.impl.portal.desktop.gpui.service" /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.gpui.service
-install -Dm644 "$TMP_DIR/repo/assets/xdg/xdg-desktop-portal-gpui.service" /usr/lib/systemd/user/xdg-desktop-portal-gpui.service
-install -Dm644 "$TMP_DIR/repo/assets/xdg/config.toml" /usr/share/doc/xdg-desktop-portal-gpui/config.toml
+install -Dm644 "$REPO_DIR/assets/xdg/gpui.portal" /usr/share/xdg-desktop-portal/portals/gpui.portal
+install -Dm644 "$REPO_DIR/assets/xdg/org.freedesktop.impl.portal.desktop.gpui.service" /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.gpui.service
+install -Dm644 "$REPO_DIR/assets/xdg/xdg-desktop-portal-gpui.service" /usr/lib/systemd/user/xdg-desktop-portal-gpui.service
+install -Dm644 "$REPO_DIR/assets/xdg/config.toml" /usr/share/doc/xdg-desktop-portal-gpui/config.toml
 
 sed -i 's|^Exec=.*|Exec=/usr/lib/xdg-desktop-portal-gpui|' /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.gpui.service
 sed -i 's|^ExecStart=.*|ExecStart=/usr/lib/xdg-desktop-portal-gpui|' /usr/lib/systemd/user/xdg-desktop-portal-gpui.service
 
-install -Dm644 "$TMP_DIR/repo/assets/niri/niri-portals.conf" /usr/share/xdg-desktop-portal/niri-portals.conf
+install -Dm644 "$REPO_DIR/assets/niri/niri-portals.conf" /usr/share/xdg-desktop-portal/niri-portals.conf
 sed -i 's|^default=gnome;gpui;|default=gpui;gtk;|' /usr/share/xdg-desktop-portal/niri-portals.conf
 
-echo "=== 6. Установка Raffi, awww, Strata, WezTerm и шрифтов ==="
+echo "=== 6. Установка Raffi, awww, Strata, Alacritty и шрифтов ==="
 dnf install -y \
+  alacritty \
   google-noto-sans-fonts google-noto-emoji-fonts jetbrains-mono-fonts-all fontawesome-fonts-all \
-  fuzzel bubblewrap gvfs udiskie foot
+  fuzzel bubblewrap gvfs udiskie
 
-
-install -Dm755 "$TMP_DIR/repo/bin/raffi/raffi" /usr/local/bin/raffi
-install -Dm755 "$TMP_DIR/repo/bin/awww/awww" /usr/local/bin/awww
-install -Dm755 "$TMP_DIR/repo/bin/awww/awww-daemon" /usr/local/bin/awww-daemon
-install -Dm755 "$TMP_DIR/repo/bin/strata/strata" /usr/local/bin/strata
+install -Dm755 "$REPO_DIR/bin/raffi/raffi" /usr/local/bin/raffi
+install -Dm755 "$REPO_DIR/bin/awww/awww" /usr/local/bin/awww
+install -Dm755 "$REPO_DIR/bin/awww/awww-daemon" /usr/local/bin/awww-daemon
+install -Dm755 "$REPO_DIR/bin/strata/strata" /usr/local/bin/strata
 restorecon -v /usr/local/bin/raffi /usr/local/bin/awww /usr/local/bin/awww-daemon /usr/local/bin/strata || true
 
 mkdir -p "$TARGET_HOME/.config/raffi" "$TARGET_HOME/.config/strata"
 chown -R "$TARGET_USER:$TARGET_USER" "$TARGET_HOME/.config/raffi" "$TARGET_HOME/.config/strata"
 
 echo "=== 7. Установка сессии Niri, системных файлов и конфига ==="
-install -Dm755 "$TMP_DIR/repo/bin/niri/niri-session" /usr/local/bin/niri-session
+install -Dm755 "$REPO_DIR/bin/niri/niri-session" /usr/local/bin/niri-session
 restorecon -v /usr/local/bin/niri-session || true
 
-install -Dm644 "$TMP_DIR/repo/assets/niri/niri.desktop" /usr/share/wayland-sessions/niri.desktop
+install -Dm644 "$REPO_DIR/assets/niri/niri.desktop" /usr/share/wayland-sessions/niri.desktop
 sed -i 's|^Exec=niri-session|Exec=/usr/local/bin/niri-session|' /usr/share/wayland-sessions/niri.desktop
 
-install -Dm644 "$TMP_DIR/repo/assets/niri/niri.service" /usr/lib/systemd/user/niri.service
-install -Dm644 "$TMP_DIR/repo/assets/niri/niri-shutdown.target" /usr/lib/systemd/user/niri-shutdown.target
+install -Dm644 "$REPO_DIR/assets/niri/niri.service" /usr/lib/systemd/user/niri.service
+install -Dm644 "$REPO_DIR/assets/niri/niri-shutdown.target" /usr/lib/systemd/user/niri-shutdown.target
 
-install -Dm644 "$TMP_DIR/repo/assets/niri/rs.bxt.niri.desktop" /usr/share/applications/rs.bxt.niri.desktop
-install -Dm644 "$TMP_DIR/repo/assets/niri/niri.svg" /usr/share/icons/hicolor/scalable/apps/niri.svg
-install -Dm644 "$TMP_DIR/repo/assets/niri/niri.png" /usr/share/icons/hicolor/128x128/apps/niri.png
+install -Dm644 "$REPO_DIR/assets/niri/rs.bxt.niri.desktop" /usr/share/applications/rs.bxt.niri.desktop
+install -Dm644 "$REPO_DIR/assets/niri/niri.svg" /usr/share/icons/hicolor/scalable/apps/niri.svg
+install -Dm644 "$REPO_DIR/assets/niri/niri.png" /usr/share/icons/hicolor/128x128/apps/niri.png
 gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
 
-install -Dm644 "$TMP_DIR/repo/assets/niri/config.kdl" "$TARGET_HOME/.config/niri/config.kdl"
+install -Dm644 "$REPO_DIR/assets/niri/config.kdl" "$TARGET_HOME/.config/niri/config.kdl"
 chown -R "$TARGET_USER:$TARGET_USER" "$TARGET_HOME/.config/niri"
 
 echo -e "${GREEN}=== Установка завершена! Перезагрузите систему (sudo reboot), чтобы войти через ReGreet в Niri ===${NC}"
