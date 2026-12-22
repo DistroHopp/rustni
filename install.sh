@@ -136,7 +136,8 @@ chown -R "$TARGET_USER:$TARGET_USER" "$TARGET_HOME/.local/share/wayle" "$TARGET_
 sudo -u "$TARGET_USER" gtk-update-icon-cache -f -t "$TARGET_HOME/.local/share/wayle/icons/hicolor" 2>/dev/null || true
 
 echo "=== 5. Настройка XDG и установка xdg-desktop-portal-gpui ==="
-dnf install -y xdg-desktop-portal xdg-desktop-portal-gtk oo7
+dnf install -y xdg-desktop-portal xdg-desktop-portal-gtk
+dnf install -y oo7-daemon oo7-portal 2>/dev/null || echo -e "${YELLOW}Пакеты oo7 не найдены в этой версии Fedora — пропускаем.${NC}"
 
 install -Dm755 "$TMP_DIR/repo/bin/xdg/xdg-desktop-portal-gpui" /usr/lib/xdg-desktop-portal-gpui
 restorecon -v /usr/lib/xdg-desktop-portal-gpui || true
