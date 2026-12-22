@@ -23,6 +23,7 @@ fi
 
 TARGET_USER="$SUDO_USER"
 TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+chown "$TARGET_USER:$TARGET_USER" "$TMP_DIR"
 
 echo "=== 1. Проверка Fedora, настройка репозиториев и базовых утилит ==="
 if [[ ! -f /etc/os-release ]] || ! grep -q '^ID=fedora$' /etc/os-release; then
