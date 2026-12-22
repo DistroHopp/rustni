@@ -50,15 +50,14 @@ fi
 read -rp "Подключить репозитории RPM Fusion (Free и Nonfree)? [y/N]: " enable_fusion < /dev/tty
 if [[ "${enable_fusion,,}" =~ ^(y|yes|д|да)$ ]]; then
   dnf install -y \
-    "https://download1\.rpmfusion\.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora)\.noarch\.rpm" \
-    "https://download1\.rpmfusion\.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora)\.noarch\.rpm"
+    "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
+    "https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
   echo -e "${GREEN}Репозитории RPM Fusion подключены.${NC}"
 fi
 
 dnf install -y file
 
 echo "=== 2. Проверка LFS-файлов и установка зависимостей бинарников ==="
-# Убеждаемся, что все бинарники в bin/ действительно скачаны через Git LFS, а не являются текстовыми указателями
 if head -n 1 "$REPO_DIR/bin/niri/niri" 2>/dev/null | grep -q "git-lfs"; then
   echo -e "${RED}Ошибка: бинарники не скачаны (обнаружены указатели Git LFS). Выполните: git lfs install && git lfs pull${NC}"
   exit 1
@@ -86,8 +85,9 @@ else
   echo -e "${GREEN}Все системные библиотеки для бинарников уже присутствуют в системе.${NC}"
 fi
 
-echo "=== 3. Настройка ReGreet (greetd + Niri) ==="
-dnf install -y greetd
+echo "=== 3. Установка графических драйверов (Mesa/Intel) и настройка ReGreet ==="
+dnf install -y mesa-dri-drivers mesa-vulkan-drivers mesa-libEGL libva-intel-driver greetd
+dnf install -y intel-media-driver 2>/dev/null || true
 
 install -Dm755 "$REPO_DIR/bin/regreet/regreet" /usr/local/bin/regreet
 install -Dm755 "$REPO_DIR/bin/niri/niri" /usr/local/bin/niri
@@ -118,14 +118,17 @@ user = "$GREETER_USER"
 EOF
 
 systemctl disable gdm sddm lightdm 2>/dev/null || true
+systemctl set-default graphical.target
 systemctl enable greetd.service
 
-echo "=== 4. Установка и настройка Wayle ==="
+echo "=== 4. Установка и настройка Wayle, звука и системных служб ==="
 install -Dm755 "$REPO_DIR/bin/wayle/wayle" /usr/local/bin/wayle
 install -Dm755 "$REPO_DIR/bin/wayle/wayle-settings" /usr/local/bin/wayle-settings
 restorecon -v /usr/local/bin/wayle /usr/local/bin/wayle-settings || true
 
-dnf install -y pipewire-pulseaudio wireplumber NetworkManager bluez upower power-profiles-daemon
+dnf install -y \
+  pipewire pipewire-pulseaudio pipewire-alsa pipewire-utils wireplumber alsa-ucm \
+  NetworkManager bluez upower power-profiles-daemon
 systemctl enable --now bluetooth NetworkManager upower power-profiles-daemon 2>/dev/null || true
 
 mkdir -p "$TARGET_HOME/.local/share/wayle/icons" "$TARGET_HOME/.config/wayle"
