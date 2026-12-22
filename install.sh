@@ -40,8 +40,8 @@ fi
 read -rp "Подключить репозитории RPM Fusion (Free и Nonfree)? [y/N]: " enable_fusion < /dev/tty
 if [[ "${enable_fusion,,}" =~ ^(y|yes|д|да)$ ]]; then
   dnf install -y \
-    "https://rpmfusion.org(rpm -E %fedora).noarch.rpm" \
-    "https://rpmfusion.org(rpm -E %fedora).noarch.rpm"
+    "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
+    "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch\.rpm"
   echo -e "${GREEN}Репозитории RPM Fusion подключены.${NC}"
 fi
 
