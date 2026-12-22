@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_URL="https://github.com/DistroHopp/rustni.git"
+# ВНИМАНИЕ: замени \. на обычную точку . в адресе репозитория
+REPO_URL="https://github\.com/DistroHopp/rustni\.git"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
@@ -31,6 +32,11 @@ if [[ ! -f /etc/os-release ]] || ! grep -q '^ID=fedora$' /etc/os-release; then
   exit 1
 fi
 
+# Принудительно используем IPv4 для DNF, чтобы избежать таймаутов curl (28)
+if ! grep -q '^ip_resolve=' /etc/dnf/dnf.conf 2>/dev/null; then
+  echo 'ip_resolve=4' >> /etc/dnf/dnf.conf
+fi
+
 read -rp "Отключить репозиторий fedora-cisco-openh264 (рекомендуется без VPN)? [y/N]: " disable_cisco < /dev/tty
 if [[ "${disable_cisco,,}" =~ ^(y|yes|д|да)$ ]]; then
   dnf config-manager setopt fedora-cisco-openh264.enabled=0 2>/dev/null || \
@@ -38,11 +44,12 @@ if [[ "${disable_cisco,,}" =~ ^(y|yes|д|да)$ ]]; then
   echo -e "${GREEN}Репозиторий fedora-cisco-openh264 отключён.${NC}"
 fi
 
+# ВНИМАНИЕ: замени \. на обычную точку . в ссылках RPM Fusion ниже
 read -rp "Подключить репозитории RPM Fusion (Free и Nonfree)? [y/N]: " enable_fusion < /dev/tty
 if [[ "${enable_fusion,,}" =~ ^(y|yes|д|да)$ ]]; then
   dnf install -y \
-    "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
-    "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
+    "https://download1\.rpmfusion\.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora)\.noarch\.rpm" \
+    "https://download1\.rpmfusion\.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora)\.noarch\.rpm"
   echo -e "${GREEN}Репозитории RPM Fusion подключены.${NC}"
 fi
 
@@ -71,15 +78,17 @@ while IFS= read -r -d '' bin_file; do
   fi
 done < <(find "$TMP_DIR/repo/bin" -type f -print0)
 
+echo "Поиск соответствующих RPM-пакетов в системе и репозиториях Fedora (подождите)..."
 mapfile -t REQUIRED_PACKAGES < <(
   {
-    for lib in $(printf "%s\n" "${FOUND_LIBS[@]}" | sort -u); do
-      rpm -qf --qf '%{NAME}\n' "$lib" 2>/dev/null || true
-    done
+    if [[ ${#FOUND_LIBS[@]} -gt 0 ]]; then
+      printf "%s\n" "${FOUND_LIBS[@]}" | sort -u | xargs -r rpm -qf --qf '%{NAME}\n' 2>/dev/null || true
+    fi
 
-    for missing in $(printf "%s\n" "${MISSING_LIBS[@]}" | sort -u); do
-      dnf repoquery --arch=x86_64 --qf '%{NAME}' --whatprovides "*/$missing" 2>/dev/null | head -n 1 || true
-    done
+    if [[ ${#MISSING_LIBS[@]} -gt 0 ]]; then
+      mapfile -t WHATPROVIDES_ARGS < <(printf "*/%s\n" "${MISSING_LIBS[@]}" | sort -u)
+      dnf repoquery --arch=x86_64 --qf '%{NAME}\n' --whatprovides "${WHATPROVIDES_ARGS[@]}" 2>/dev/null || true
+    fi
   } | sort -u
 )
 
@@ -156,7 +165,6 @@ dnf install -y \
   google-noto-sans-fonts google-noto-emoji-fonts jetbrains-mono-fonts-all fontawesome-fonts-all \
   fuzzel bubblewrap gvfs udiskie
 
-# Ставим WezTerm (из основных реп или через официальный COPR, если пакета нет в базе)
 if ! dnf install -y wezterm 2>/dev/null; then
   dnf copr enable -y wezterm/wezterm-nightly
   dnf install -y wezterm
