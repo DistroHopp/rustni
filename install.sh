@@ -156,12 +156,8 @@ sed -i 's|^default=gnome;gpui;|default=gpui;gtk;|' /usr/share/xdg-desktop-portal
 echo "=== 6. Установка Raffi, awww, Strata, WezTerm и шрифтов ==="
 dnf install -y \
   google-noto-sans-fonts google-noto-emoji-fonts jetbrains-mono-fonts-all fontawesome-fonts-all \
-  fuzzel bubblewrap gvfs udiskie
+  fuzzel bubblewrap gvfs udiskie foot
 
-if ! dnf install -y wezterm 2>/dev/null; then
-  dnf copr enable -y wezterm/wezterm-nightly
-  dnf install -y wezterm
-fi
 
 install -Dm755 "$TMP_DIR/repo/bin/raffi/raffi" /usr/local/bin/raffi
 install -Dm755 "$TMP_DIR/repo/bin/awww/awww" /usr/local/bin/awww
