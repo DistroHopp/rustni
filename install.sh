@@ -203,6 +203,89 @@ sed -i '/wayle.*panel.*start/d' "$NIRI_CONF"
 
 echo 'spawn-at-startup "sh" "-c" "while [ ! -S $XDG_RUNTIME_DIR/pulse/native ]; do inotifywait -qq -t 1 -e create $XDG_RUNTIME_DIR $XDG_RUNTIME_DIR/pulse 2>/dev/null; done; exec $HOME/.local/bin/wayle panel start"' >> "$NIRI_CONF"
 
+echo "================= Установка Raffi ==========================================="
+RAFFI_BIN_DIR="$SCRIPT_DIR/bin/raffi"
+
+if [ -f "$RAFFI_BIN_DIR/raffi" ]; then
+    # Утилиты для буфера обмена, автовставки и ссылок
+    RAFFI_HELPER_PKGS=(wl-clipboard wtype xdg-utils)
+    PKGS_TO_INSTALL=()
+
+    for PKG in "${RAFFI_HELPER_PKGS[@]}"; do
+        if xbps-query "$PKG" >/dev/null 2>&1; then
+            echo "  [установлен]  $PKG"
+        else
+            echo "  [к установке] $PKG"
+            PKGS_TO_INSTALL+=("$PKG")
+        fi
+    done
+
+    MISSING_LIBS=$(ldd "$RAFFI_BIN_DIR/raffi" 2>/dev/null \
+        | grep "=>" | grep "not found" | awk '{print $1}' | sort -u)
+
+    if [ -n "$MISSING_LIBS" ]; then
+        for LIB in $MISSING_LIBS; do
+            BASE_NAME=$(echo "$LIB" | sed -E 's/^lib//; s/\.so.*//')
+            ALT_NAME=$(echo "$BASE_NAME" | sed -E 's/-([0-9]+)$/\1/')
+
+            PKG=$(xbps-query -Rs "" | awk '{print $2}' | sed 's/-[0-9].*//' \
+                | grep -E "^(${BASE_NAME}|${ALT_NAME})$" | head -n 1)
+
+            if [ -n "$PKG" ]; then
+                if xbps-query "$PKG" >/dev/null 2>&1; then
+                    echo "  [установлен]  $PKG ($LIB)"
+                else
+                    echo "  [к установке] $PKG ($LIB)"
+                    PKGS_TO_INSTALL+=("$PKG")
+                fi
+            else
+                echo "  [не найден]   $LIB"
+            fi
+        done
+    fi
+
+    if [ ${#PKGS_TO_INSTALL[@]} -gt 0 ]; then
+        xbps-install -y "${PKGS_TO_INSTALL[@]}"
+    else
+        echo "  Все необходимые пакеты и библиотеки уже установлены."
+    fi
+
+    mkdir -p "$USER_HOME/.local/bin" \
+             "$USER_HOME/.config/raffi" \
+             "$USER_HOME/.config/niri"
+
+    rm -f "$USER_HOME/.local/bin/raffi"
+    cp "$RAFFI_BIN_DIR/raffi" "$USER_HOME/.local/bin/"
+    chmod +x "$USER_HOME/.local/bin/raffi"
+
+    if [ -d "$SCRIPT_DIR/assets/raffi" ]; then
+        cp -r "$SCRIPT_DIR/assets/raffi/"* "$USER_HOME/.config/raffi/"
+    fi
+
+    NIRI_CONF="$USER_HOME/.config/niri/config.kdl"
+    touch "$NIRI_CONF"
+
+    # Фоновый сервер Raffi (запись буфера обмена и кеширование в фоне)
+    sed -i '/raffi.*--server/d' "$NIRI_CONF"
+    echo 'spawn-at-startup "raffi" "--server"' >> "$NIRI_CONF"
+
+    # Официальное правило окна из документации Raffi (для обычного и popup-режима)
+    if ! grep -q 'com\\\.chmouel\\\.raffi' "$NIRI_CONF"; then
+        cat << 'EOF' >> "$NIRI_CONF"
+
+window-rule {
+    match app-id=r#"^com\.chmouel\.raffi(\.popup)?$"#
+    open-floating true
+    focus-ring { off; }
+    border { off; }
+}
+EOF
+    fi
+else
+    echo "  [ошибка] Бинарник не найден: $RAFFI_BIN_DIR/raffi"
+fi
+
+
 chown -R "$TARGET_USER:$TARGET_USER" "$USER_HOME/.local" "$USER_HOME/.config"
 
 echo "==> 9. Активация greetd..."
