@@ -254,5 +254,71 @@ echo "Настроена маршрутизация: ~/.config/xdg-desktop-porta
 
 echo ""
 echo "=================================================================="
+echo "=== Шаг 7: Установка файлового менеджера Strata ==="
+echo "=================================================================="
+
+if ! command -v bwrap >/dev/null 2>&1; then
+    echo "Устанавливаю bubblewrap для песочницы превью..."
+    sudo xbps-install -Sy bubblewrap
+else
+    echo "Пакет bubblewrap уже установлен."
+fi
+
+STRATA_BIN_SRC="$BIN_SRC/strata/strata"
+STRATA_ASSETS_SRC="$ASSETS_SRC/strata"
+
+if [ -f "$STRATA_BIN_SRC" ]; then
+    cp -f "$STRATA_BIN_SRC" "$BIN_DEST/strata"
+    chmod +x "$BIN_DEST/strata"
+    echo "Установлен бинарник: strata -> $BIN_DEST/strata"
+else
+    echo "Ошибка: Не найден файл $STRATA_BIN_SRC!"
+    exit 1
+fi
+
+if [ -f "$STRATA_ASSETS_SRC/io.github.lgse.Strata.svg" ]; then
+    mkdir -p "$HOME/.local/share/icons/hicolor/scalable/apps"
+    cp -f "$STRATA_ASSETS_SRC/io.github.lgse.Strata.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.lgse.Strata.svg"
+    ln -sf "io.github.lgse.Strata.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/strata.svg"
+    echo "Иконка установлена: ~/.local/share/icons/hicolor/scalable/apps/"
+fi
+
+# Ищем .desktop файл в assets/strata/ независимо от точного имени (io.github.lgse.Strata.desktop или strata.desktop)
+STRATA_DESKTOP_SRC=$(find "$STRATA_ASSETS_SRC" -maxdepth 1 -name "*.desktop" | head -n 1)
+if [ -n "$STRATA_DESKTOP_SRC" ] && [ -f "$STRATA_DESKTOP_SRC" ]; then
+    mkdir -p "$HOME/.local/share/applications"
+    STRATA_DESKTOP_NAME="$(basename "$STRATA_DESKTOP_SRC")"
+    STRATA_DESKTOP_DEST="$HOME/.local/share/applications/$STRATA_DESKTOP_NAME"
+    cp -f "$STRATA_DESKTOP_SRC" "$STRATA_DESKTOP_DEST"
+    sed -i "s|/usr/bin/strata|$BIN_DEST/strata|g; s|^Exec=strata|Exec=$BIN_DEST/strata|" "$STRATA_DESKTOP_DEST"
+    echo "Ярлык установлен: $STRATA_DESKTOP_DEST"
+else
+    echo "Ошибка: Не найден .desktop файл в $STRATA_ASSETS_SRC!"
+    exit 1
+fi
+
+if [ -f "$STRATA_ASSETS_SRC/io.github.lgse.Strata.FileManager1.service" ]; then
+    mkdir -p "$HOME/.local/share/dbus-1/services"
+    STRATA_DBUS_DEST="$HOME/.local/share/dbus-1/services/io.github.lgse.Strata.FileManager1.service"
+    cp -f "$STRATA_ASSETS_SRC/io.github.lgse.Strata.FileManager1.service" "$STRATA_DBUS_DEST"
+    sed -i "s|/usr/bin/strata|$BIN_DEST/strata|g; s|^Exec=strata|Exec=$BIN_DEST/strata|" "$STRATA_DBUS_DEST"
+    echo "Настроен D-Bus сервис: $STRATA_DBUS_DEST"
+fi
+
+if command -v xdg-mime >/dev/null 2>&1; then
+    xdg-mime default "$STRATA_DESKTOP_NAME" inode/directory
+    echo "Strata назначен файловым менеджером по умолчанию ($STRATA_DESKTOP_NAME)"
+fi
+
+echo ""
+echo "=================================================================="
+echo "=== Установка rustni полностью завершена! ==="
+echo "=================================================================="
+
+
+
+
+echo ""
+echo "=================================================================="
 echo "=== Установка rustni полностью завершена! ==="
 echo "=================================================================="
