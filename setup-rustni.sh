@@ -63,6 +63,9 @@ if [ ! -d "$HOME/.cache/xlocate.git" ]; then
     echo "=================================================================="
 fi
 
+PKGS_TO_INSTALL=""
+UNRESOLVED_LIBS=""
+
 for binfile in $(find "$BIN_SRC" -type f | sort); do
     magic=$(od -An -tx1 -N4 "$binfile" 2>/dev/null | tr -d ' \n')
     if [ "$magic" = "7f454c46" ]; then
@@ -72,28 +75,124 @@ for binfile in $(find "$BIN_SRC" -type f | sort); do
         echo "Бинарник: $rel_path"
         echo "=================================================================="
 
-        ldd "$binfile" 2>/dev/null | while IFS= read -r line; do
-            case "$line" in
-                *"linux-vdso.so"*|*"/lib64/ld-linux"*|*"/lib/ld-musl"*) continue ;;
-            esac
+        missing_for_bin=$(ldd "$binfile" 2>/dev/null | awk '/=> not found/ {print $1}')
 
-            lib_name=$(echo "$line" | awk '{print $1}')
-
-            if echo "$line" | grep -q "=> not found"; then
+        if [ -z "$missing_for_bin" ]; then
+            echo "  Все динамические библиотеки (.so) уже установлены!"
+        else
+            for lib_name in $missing_for_bin; do
                 pkg=$(xlocate "/$lib_name" 2>/dev/null | awk '{print $1}' | sed 's/-[0-9].*//' | head -n 1)
                 if [ -n "$pkg" ]; then
                     printf "  [НЕ УСТАНОВЛЕНО] %-30s -> пакет: %s\n" "$lib_name" "$pkg"
+                    case " $PKGS_TO_INSTALL " in
+                        *" $pkg "*) ;;
+                        *) PKGS_TO_INSTALL="$PKGS_TO_INSTALL $pkg" ;;
+                    esac
                 else
                     printf "  [НЕ НАЙДЕН]      %-30s -> нет в базе xlocate\n" "$lib_name"
+                    case " $UNRESOLVED_LIBS " in
+                        *" $lib_name "*) ;;
+                        *) UNRESOLVED_LIBS="$UNRESOLVED_LIBS $lib_name" ;;
+                    esac
                 fi
-            elif echo "$line" | grep -q "=> /"; then
-                printf "  [УСТАНОВЛЕНО]    %s\n" "$lib_name"
-            fi
-        done
+            done
+        fi
     fi
 done
 
 echo ""
 echo "=================================================================="
-echo "=== Аудит библиотек завершён! ==="
+echo "=== Шаг 3: Установка недостающих системных библиотек ==="
+echo "=================================================================="
+
+if [ -n "$PKGS_TO_INSTALL" ]; then
+    echo "К установке подготовлены пакеты:$PKGS_TO_INSTALL"
+    echo "=================================================================="
+    sudo xbps-install -Sy $PKGS_TO_INSTALL
+else
+    echo "Все необходимые пакеты для бинарников из bin/ уже установлены!"
+fi
+
+if [ -n "$UNRESOLVED_LIBS" ]; then
+    echo ""
+    echo "=================================================================="
+    echo "ВНИМАНИЕ! Для следующих библиотек пакеты не найдены в репозитории:"
+    echo " $UNRESOLVED_LIBS"
+    echo "=================================================================="
+fi
+
+echo ""
+echo "=================================================================="
+echo "=== Шаг 4: Установка Wayle (бинарники и иконки) ==="
+echo "=================================================================="
+
+BIN_DEST="$HOME/.local/bin"
+ASSETS_SRC="$SCRIPT_DIR/assets"
+WAYLE_ICONS_DEST="$HOME/.local/share/wayle/icons"
+
+mkdir -p "$BIN_DEST"
+
+for bin_name in wayle wayle-settings; do
+    src_file="$BIN_SRC/wayle/$bin_name"
+    if [ -f "$src_file" ]; then
+        cp -f "$src_file" "$BIN_DEST/$bin_name"
+        chmod +x "$BIN_DEST/$bin_name"
+        echo "Установлен бинарник: $bin_name -> $BIN_DEST/$bin_name"
+    else
+        echo "Ошибка: Не найден файл $src_file!"
+        exit 1
+    fi
+done
+
+if ! grep -qs '\.local/bin' "$HOME/.profile"; then
+    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.profile"
+    echo "Путь ~/.local/bin добавлен в ~/.profile"
+fi
+
+if [ -f "$HOME/.bashrc" ] && ! grep -qs '\.local/bin' "$HOME/.bashrc"; then
+    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
+    echo "Путь ~/.local/bin добавлен в ~/.bashrc"
+fi
+
+if [ -d "$ASSETS_SRC/wayle/icons" ]; then
+    mkdir -p "$WAYLE_ICONS_DEST"
+    cp -rf "$ASSETS_SRC/wayle/icons/"* "$WAYLE_ICONS_DEST/"
+    echo "Иконки скопированы: assets/wayle/icons -> $WAYLE_ICONS_DEST"
+else
+    echo "Ошибка: Не найдена папка $ASSETS_SRC/wayle/icons!"
+    exit 1
+fi
+
+echo ""
+echo "=================================================================="
+echo "=== Шаг 5: Установка Raffi, конфига и wl-clipboard ==="
+echo "=================================================================="
+
+echo "Устанавливаю wl-clipboard для работы буфера обмена..."
+sudo xbps-install -Sy wl-clipboard
+
+RAFFI_SRC="$BIN_SRC/raffi/raffi"
+if [ -f "$RAFFI_SRC" ]; then
+    cp -f "$RAFFI_SRC" "$BIN_DEST/raffi"
+    chmod +x "$BIN_DEST/raffi"
+    echo "Установлен бинарник: raffi -> $BIN_DEST/raffi"
+else
+    echo "Ошибка: Не найден файл $RAFFI_SRC!"
+    exit 1
+fi
+
+RAFFI_CFG_SRC="$ASSETS_SRC/raffi/raffi.yaml"
+RAFFI_CFG_DEST="$HOME/.config/raffi/raffi.yaml"
+if [ -f "$RAFFI_CFG_SRC" ]; then
+    mkdir -p "$HOME/.config/raffi"
+    cp -f "$RAFFI_CFG_SRC" "$RAFFI_CFG_DEST"
+    echo "Конфиг скопирован: assets/raffi/raffi.yaml -> $RAFFI_CFG_DEST"
+else
+    echo "Ошибка: Не найден конфиг $RAFFI_CFG_SRC!"
+    exit 1
+fi
+
+echo ""
+echo "=================================================================="
+echo "=== Шаг 5 завершён! Raffi и wl-clipboard готовы к работе. ==="
 echo "=================================================================="
