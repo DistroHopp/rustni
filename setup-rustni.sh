@@ -194,5 +194,65 @@ fi
 
 echo ""
 echo "=================================================================="
-echo "=== Шаг 5 завершён! Raffi и wl-clipboard готовы к работе. ==="
+echo "=== Шаг 6: Установка xdg-desktop-portal-gpui ==="
+echo "=================================================================="
+
+echo "Устанавливаю базовый маршрутизатор xdg-desktop-portal..."
+sudo xbps-install -Sy xdg-desktop-portal
+
+XDG_GPUI_SRC="$BIN_SRC/xdg/xdg-desktop-portal-gpui"
+XDG_ASSETS_SRC="$ASSETS_SRC/xdg"
+
+if [ -f "$XDG_GPUI_SRC" ]; then
+    cp -f "$XDG_GPUI_SRC" "$BIN_DEST/xdg-desktop-portal-gpui"
+    chmod +x "$BIN_DEST/xdg-desktop-portal-gpui"
+    echo "Установлен бинарник: xdg-desktop-portal-gpui -> $BIN_DEST/xdg-desktop-portal-gpui"
+else
+    echo "Ошибка: Не найден файл $XDG_GPUI_SRC!"
+    exit 1
+fi
+
+if [ -f "$XDG_ASSETS_SRC/gpui.portal" ]; then
+    sudo mkdir -p /usr/share/xdg-desktop-portal/portals
+    sudo cp -f "$XDG_ASSETS_SRC/gpui.portal" /usr/share/xdg-desktop-portal/portals/gpui.portal
+    echo "Установлен дескриптор: /usr/share/xdg-desktop-portal/portals/gpui.portal"
+else
+    echo "Ошибка: Не найден $XDG_ASSETS_SRC/gpui.portal!"
+    exit 1
+fi
+
+if [ -f "$XDG_ASSETS_SRC/org.freedesktop.impl.portal.desktop.gpui.service" ]; then
+    mkdir -p "$HOME/.local/share/dbus-1/services"
+    DBUS_SVC_DEST="$HOME/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.gpui.service"
+    cp -f "$XDG_ASSETS_SRC/org.freedesktop.impl.portal.desktop.gpui.service" "$DBUS_SVC_DEST"
+    sed -i '/^SystemdService=/d' "$DBUS_SVC_DEST"
+    sed -i "s|^Exec=.*|Exec=$BIN_DEST/xdg-desktop-portal-gpui|" "$DBUS_SVC_DEST"
+    echo "Настроен D-Bus сервис: $DBUS_SVC_DEST"
+else
+    echo "Ошибка: Не найден $XDG_ASSETS_SRC/org.freedesktop.impl.portal.desktop.gpui.service!"
+    exit 1
+fi
+
+if [ -f "$XDG_ASSETS_SRC/config.toml" ]; then
+    mkdir -p "$HOME/.config/xdg-desktop-portal-gpui"
+    cp -f "$XDG_ASSETS_SRC/config.toml" "$HOME/.config/xdg-desktop-portal-gpui/config.toml"
+    echo "Конфиг скопирован: ~/.config/xdg-desktop-portal-gpui/config.toml"
+fi
+
+if [ -d "$XDG_ASSETS_SRC/icons" ]; then
+    mkdir -p "$HOME/.local/share/xdg-desktop-portal-gpui/icons"
+    cp -rf "$XDG_ASSETS_SRC/icons/"* "$HOME/.local/share/xdg-desktop-portal-gpui/icons/"
+    echo "Иконки скопированы: ~/.local/share/xdg-desktop-portal-gpui/icons/"
+fi
+
+mkdir -p "$HOME/.config/xdg-desktop-portal"
+cat > "$HOME/.config/xdg-desktop-portal/niri-portals.conf" << 'EOF'
+[preferred]
+default=gpui;
+EOF
+echo "Настроена маршрутизация: ~/.config/xdg-desktop-portal/niri-portals.conf"
+
+echo ""
+echo "=================================================================="
+echo "=== Установка rustni полностью завершена! ==="
 echo "=================================================================="
