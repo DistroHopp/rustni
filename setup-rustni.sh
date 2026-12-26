@@ -312,30 +312,30 @@ fi
 
 gsettings set org.gnome.desktop.wm.preferences button-layout ':'
 
+#!/bin/sh
+set -e
+
+# --- Часть 1: выполняется от обычного пользователя ---
+gsettings set org.gnome.desktop.wm.preferences button-layout ':'
+
+# --- Часть 2: запрос пароля и выполнение от root ---
+sudo sh -s << 'EOF'
+set -e
 HANDLER="/etc/acpi/handler.sh"
-# Делаем резервную копию на всякий случай
+
 cp -n "$HANDLER" "${HANDLER}.bak"
 
-# Комментируем активные строки с zzz и logger внутри блока button/lid) ... esac
 sed -i '/^[[:space:]]*button\/lid)/,/^[[:space:]]*esac/ {
     s/^\([[:space:]]*\)\(zzz\b\)/\1# \2/
     s/^\([[:space:]]*\)\(logger "LID\)/\1# \2/
 }' "$HANDLER"
 
-# Перезапускаем сервис acpid, если он активен
 if sv status acpid >/dev/null 2>&1; then
     sv restart acpid
 fi
+EOF
 
-echo "Готово: закрытие крышки отключено в $HANDLER"
-
-
-echo ""
-echo "=================================================================="
-echo "=== Установка rustni полностью завершена! ==="
-echo "=================================================================="
-
-
+echo "Все настройки применены!"
 
 
 echo ""
