@@ -309,6 +309,8 @@ if command -v xdg-mime >/dev/null 2>&1; then
     xdg-mime default "$STRATA_DESKTOP_NAME" inode/directory
     echo "Strata назначен файловым менеджером по умолчанию ($STRATA_DESKTOP_NAME)"
 fi
+#!/bin/sh
+gsettings set org.gnome.desktop.wm.preferences button-layout ':'
 
 echo ""
 echo "=================================================================="

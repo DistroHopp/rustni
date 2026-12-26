@@ -17,7 +17,7 @@ sudo xbps-install -Sy \
     NetworkManager bluez power-profiles-daemon \
     pipewire wireplumber alsa-pipewire libspa-bluetooth \
     wezterm nerd-fonts-ttf nerd-fonts-symbols-ttf dejavu-fonts-ttf \
-    xtools git-lfs
+    xtools git-lfs mesa-vulkan-intel gsettings-desktop-schemas
 
 echo "=== Шаг 2: Настройка пользователей и групп (seatd, audio, video, ReGreet) ==="
 if id "_greeter" >/dev/null 2>&1; then
