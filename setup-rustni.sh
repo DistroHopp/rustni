@@ -6,6 +6,11 @@ if [ "$(id -u)" -eq 0 ]; then
     exit 1
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+BIN_SRC="$SCRIPT_DIR/bin"
+ASSETS_SRC="$SCRIPT_DIR/assets"
+BIN_DEST="$HOME/.local/bin"
+
 abort_not_installed() {
     echo ""
     echo "=================================================================="
@@ -19,6 +24,30 @@ abort_not_installed() {
     echo "=================================================================="
     echo ""
     exit 1
+}
+
+install_bin() {
+    src="$1"
+    name="$2"
+    if [ ! -f "$src" ]; then
+        echo "Ошибка: Не найден бинарник $src!"
+        exit 1
+    fi
+    cp -f "$src" "$BIN_DEST/$name"
+    chmod +x "$BIN_DEST/$name"
+    echo "Установлен бинарник: $name -> $BIN_DEST/$name"
+}
+
+copy_asset() {
+    src="$1"
+    dest="$2"
+    if [ ! -f "$src" ]; then
+        echo "Ошибка: Не найден файл $src!"
+        exit 1
+    fi
+    mkdir -p "$(dirname "$dest")"
+    cp -f "$src" "$dest"
+    echo "Скопирован файл: ${src#$SCRIPT_DIR/} -> $dest"
 }
 
 echo ""
@@ -44,44 +73,33 @@ echo "=================================================================="
 echo "=== Шаг 2: Подготовка бинарников (Git LFS) и аудит библиотек ==="
 echo "=================================================================="
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-BIN_SRC="$SCRIPT_DIR/bin"
-
-if [ ! -d "$BIN_SRC" ]; then
-    echo "Ошибка: Папка $BIN_SRC не найдена."
-    exit 1
-fi
+[ -d "$BIN_SRC" ] || { echo "Ошибка: Папка $BIN_SRC не найдена."; exit 1; }
 
 echo "Проверяю и загружаю бинарники через git lfs pull..."
 git -C "$SCRIPT_DIR" lfs install --local >/dev/null
 git -C "$SCRIPT_DIR" lfs pull
-echo "=================================================================="
 
 if [ ! -d "$HOME/.cache/xlocate.git" ]; then
     echo "Загружаю индекс файлов репозитория Void (xlocate -S)..."
     xlocate -S
-    echo "=================================================================="
 fi
 
-PKGS_TO_INSTALL=""
+PKGS_TO_INSTALL="wl-clipboard xdg-desktop-portal bubblewrap"
 UNRESOLVED_LIBS=""
 
 for binfile in $(find "$BIN_SRC" -type f | sort); do
     magic=$(od -An -tx1 -N4 "$binfile" 2>/dev/null | tr -d ' \n')
     if [ "$magic" = "7f454c46" ]; then
         rel_path="${binfile#$SCRIPT_DIR/}"
-        echo ""
-        echo "=================================================================="
-        echo "Бинарник: $rel_path"
-        echo "=================================================================="
-
         missing_for_bin=$(ldd "$binfile" 2>/dev/null | awk '/=> not found/ {print $1}')
 
+        echo ""
+        echo "Бинарник: $rel_path"
         if [ -z "$missing_for_bin" ]; then
-            echo "  Все динамические библиотеки (.so) уже установлены!"
+            echo "  Все динамические библиотеки (.so) уже установлены."
         else
             for lib_name in $missing_for_bin; do
-                pkg=$(xlocate "/$lib_name" 2>/dev/null | awk '{print $1}' | sed 's/-[0-9].*//' | head -n 1)
+                pkg=$(xlocate "/$lib_name" 2>/dev/null | awk '{print $1}' | grep -vE -- '-(32bit|devel)-[0-9]' | sed 's/-[0-9].*//' | head -n 1)
                 if [ -n "$pkg" ]; then
                     printf "  [НЕ УСТАНОВЛЕНО] %-30s -> пакет: %s\n" "$lib_name" "$pkg"
                     case " $PKGS_TO_INSTALL " in
@@ -102,62 +120,54 @@ done
 
 echo ""
 echo "=================================================================="
-echo "=== Шаг 3: Установка недостающих системных библиотек ==="
+echo "=== Шаг 3: Установка системных зависимостей ==="
 echo "=================================================================="
 
-if [ -n "$PKGS_TO_INSTALL" ]; then
-    echo "К установке подготовлены пакеты:$PKGS_TO_INSTALL"
-    echo "=================================================================="
-    sudo xbps-install -Sy $PKGS_TO_INSTALL
-else
-    echo "Все необходимые пакеты для бинарников из bin/ уже установлены!"
-fi
+echo "Устанавливаю пакеты: $PKGS_TO_INSTALL"
+sudo xbps-install -Sy $PKGS_TO_INSTALL
 
 if [ -n "$UNRESOLVED_LIBS" ]; then
     echo ""
-    echo "=================================================================="
     echo "ВНИМАНИЕ! Для следующих библиотек пакеты не найдены в репозитории:"
     echo " $UNRESOLVED_LIBS"
-    echo "=================================================================="
 fi
 
 echo ""
 echo "=================================================================="
-echo "=== Шаг 4: Установка Wayle (бинарники и иконки) ==="
+echo "=== Шаг 4: Настройка Niri ==="
 echo "=================================================================="
 
-BIN_DEST="$HOME/.local/bin"
-ASSETS_SRC="$SCRIPT_DIR/assets"
-WAYLE_ICONS_DEST="$HOME/.local/share/wayle/icons"
+NIRI_CFG_DEST="$HOME/.config/niri/config.kdl"
+if [ -f "$NIRI_CFG_DEST" ]; then
+    cp -f "$NIRI_CFG_DEST" "${NIRI_CFG_DEST}.bak"
+    echo "Создана резервная копия текущего конфига: ${NIRI_CFG_DEST}.bak"
+fi
+copy_asset "$ASSETS_SRC/niri/config.kdl" "$NIRI_CFG_DEST"
+
+echo ""
+echo "=================================================================="
+echo "=== Шаг 5: Установка Wayle (бинарники и иконки) ==="
+echo "=================================================================="
 
 mkdir -p "$BIN_DEST"
 
 for bin_name in wayle wayle-settings; do
-    src_file="$BIN_SRC/wayle/$bin_name"
-    if [ -f "$src_file" ]; then
-        cp -f "$src_file" "$BIN_DEST/$bin_name"
-        chmod +x "$BIN_DEST/$bin_name"
-        echo "Установлен бинарник: $bin_name -> $BIN_DEST/$bin_name"
-    else
-        echo "Ошибка: Не найден файл $src_file!"
-        exit 1
+    install_bin "$BIN_SRC/wayle/$bin_name" "$bin_name"
+done
+
+for rc_file in "$HOME/.profile" "$HOME/.bashrc"; do
+    if [ -f "$rc_file" ] || [ "$rc_file" = "$HOME/.profile" ]; then
+        if ! grep -qs '\.local/bin' "$rc_file"; then
+            echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$rc_file"
+            echo "Путь ~/.local/bin добавлен в $rc_file"
+        fi
     fi
 done
 
-if ! grep -qs '\.local/bin' "$HOME/.profile"; then
-    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.profile"
-    echo "Путь ~/.local/bin добавлен в ~/.profile"
-fi
-
-if [ -f "$HOME/.bashrc" ] && ! grep -qs '\.local/bin' "$HOME/.bashrc"; then
-    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
-    echo "Путь ~/.local/bin добавлен в ~/.bashrc"
-fi
-
 if [ -d "$ASSETS_SRC/wayle/icons" ]; then
-    mkdir -p "$WAYLE_ICONS_DEST"
-    cp -rf "$ASSETS_SRC/wayle/icons/"* "$WAYLE_ICONS_DEST/"
-    echo "Иконки скопированы: assets/wayle/icons -> $WAYLE_ICONS_DEST"
+    mkdir -p "$HOME/.local/share/wayle/icons"
+    cp -rf "$ASSETS_SRC/wayle/icons/"* "$HOME/.local/share/wayle/icons/"
+    echo "Иконки скопированы: assets/wayle/icons -> ~/.local/share/wayle/icons"
 else
     echo "Ошибка: Не найдена папка $ASSETS_SRC/wayle/icons!"
     exit 1
@@ -165,79 +175,32 @@ fi
 
 echo ""
 echo "=================================================================="
-echo "=== Шаг 5: Установка Raffi, конфига и wl-clipboard ==="
+echo "=== Шаг 6: Установка Raffi ==="
 echo "=================================================================="
 
-echo "Устанавливаю wl-clipboard для работы буфера обмена..."
-sudo xbps-install -Sy wl-clipboard
-
-RAFFI_SRC="$BIN_SRC/raffi/raffi"
-if [ -f "$RAFFI_SRC" ]; then
-    cp -f "$RAFFI_SRC" "$BIN_DEST/raffi"
-    chmod +x "$BIN_DEST/raffi"
-    echo "Установлен бинарник: raffi -> $BIN_DEST/raffi"
-else
-    echo "Ошибка: Не найден файл $RAFFI_SRC!"
-    exit 1
-fi
-
-RAFFI_CFG_SRC="$ASSETS_SRC/raffi/raffi.yaml"
-RAFFI_CFG_DEST="$HOME/.config/raffi/raffi.yaml"
-if [ -f "$RAFFI_CFG_SRC" ]; then
-    mkdir -p "$HOME/.config/raffi"
-    cp -f "$RAFFI_CFG_SRC" "$RAFFI_CFG_DEST"
-    echo "Конфиг скопирован: assets/raffi/raffi.yaml -> $RAFFI_CFG_DEST"
-else
-    echo "Ошибка: Не найден конфиг $RAFFI_CFG_SRC!"
-    exit 1
-fi
+install_bin "$BIN_SRC/raffi/raffi" "raffi"
+copy_asset "$ASSETS_SRC/raffi/raffi.yaml" "$HOME/.config/raffi/raffi.yaml"
 
 echo ""
 echo "=================================================================="
-echo "=== Шаг 6: Установка xdg-desktop-portal-gpui ==="
+echo "=== Шаг 7: Установка xdg-desktop-portal-gpui ==="
 echo "=================================================================="
 
-echo "Устанавливаю базовый маршрутизатор xdg-desktop-portal..."
-sudo xbps-install -Sy xdg-desktop-portal
-
-XDG_GPUI_SRC="$BIN_SRC/xdg/xdg-desktop-portal-gpui"
 XDG_ASSETS_SRC="$ASSETS_SRC/xdg"
 
-if [ -f "$XDG_GPUI_SRC" ]; then
-    cp -f "$XDG_GPUI_SRC" "$BIN_DEST/xdg-desktop-portal-gpui"
-    chmod +x "$BIN_DEST/xdg-desktop-portal-gpui"
-    echo "Установлен бинарник: xdg-desktop-portal-gpui -> $BIN_DEST/xdg-desktop-portal-gpui"
-else
-    echo "Ошибка: Не найден файл $XDG_GPUI_SRC!"
-    exit 1
-fi
+install_bin "$BIN_SRC/xdg/xdg-desktop-portal-gpui" "xdg-desktop-portal-gpui"
 
-if [ -f "$XDG_ASSETS_SRC/gpui.portal" ]; then
-    sudo mkdir -p /usr/share/xdg-desktop-portal/portals
-    sudo cp -f "$XDG_ASSETS_SRC/gpui.portal" /usr/share/xdg-desktop-portal/portals/gpui.portal
-    echo "Установлен дескриптор: /usr/share/xdg-desktop-portal/portals/gpui.portal"
-else
-    echo "Ошибка: Не найден $XDG_ASSETS_SRC/gpui.portal!"
-    exit 1
-fi
+[ -f "$XDG_ASSETS_SRC/gpui.portal" ] || { echo "Ошибка: Не найден $XDG_ASSETS_SRC/gpui.portal!"; exit 1; }
+sudo mkdir -p /usr/share/xdg-desktop-portal/portals
+sudo cp -f "$XDG_ASSETS_SRC/gpui.portal" /usr/share/xdg-desktop-portal/portals/gpui.portal
+echo "Установлен дескриптор: /usr/share/xdg-desktop-portal/portals/gpui.portal"
 
-if [ -f "$XDG_ASSETS_SRC/org.freedesktop.impl.portal.desktop.gpui.service" ]; then
-    mkdir -p "$HOME/.local/share/dbus-1/services"
-    DBUS_SVC_DEST="$HOME/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.gpui.service"
-    cp -f "$XDG_ASSETS_SRC/org.freedesktop.impl.portal.desktop.gpui.service" "$DBUS_SVC_DEST"
-    sed -i '/^SystemdService=/d' "$DBUS_SVC_DEST"
-    sed -i "s|^Exec=.*|Exec=$BIN_DEST/xdg-desktop-portal-gpui|" "$DBUS_SVC_DEST"
-    echo "Настроен D-Bus сервис: $DBUS_SVC_DEST"
-else
-    echo "Ошибка: Не найден $XDG_ASSETS_SRC/org.freedesktop.impl.portal.desktop.gpui.service!"
-    exit 1
-fi
+DBUS_SVC_DEST="$HOME/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.gpui.service"
+copy_asset "$XDG_ASSETS_SRC/org.freedesktop.impl.portal.desktop.gpui.service" "$DBUS_SVC_DEST"
+sed -i '/^SystemdService=/d' "$DBUS_SVC_DEST"
+sed -i "s|^Exec=.*|Exec=$BIN_DEST/xdg-desktop-portal-gpui|" "$DBUS_SVC_DEST"
 
-if [ -f "$XDG_ASSETS_SRC/config.toml" ]; then
-    mkdir -p "$HOME/.config/xdg-desktop-portal-gpui"
-    cp -f "$XDG_ASSETS_SRC/config.toml" "$HOME/.config/xdg-desktop-portal-gpui/config.toml"
-    echo "Конфиг скопирован: ~/.config/xdg-desktop-portal-gpui/config.toml"
-fi
+[ -f "$XDG_ASSETS_SRC/config.toml" ] && copy_asset "$XDG_ASSETS_SRC/config.toml" "$HOME/.config/xdg-desktop-portal-gpui/config.toml"
 
 if [ -d "$XDG_ASSETS_SRC/icons" ]; then
     mkdir -p "$HOME/.local/share/xdg-desktop-portal-gpui/icons"
@@ -254,55 +217,33 @@ echo "Настроена маршрутизация: ~/.config/xdg-desktop-porta
 
 echo ""
 echo "=================================================================="
-echo "=== Шаг 7: Установка файлового менеджера Strata ==="
+echo "=== Шаг 8: Установка файлового менеджера Strata ==="
 echo "=================================================================="
 
-if ! command -v bwrap >/dev/null 2>&1; then
-    echo "Устанавливаю bubblewrap для песочницы превью..."
-    sudo xbps-install -Sy bubblewrap
-else
-    echo "Пакет bubblewrap уже установлен."
-fi
-
-STRATA_BIN_SRC="$BIN_SRC/strata/strata"
 STRATA_ASSETS_SRC="$ASSETS_SRC/strata"
 
-if [ -f "$STRATA_BIN_SRC" ]; then
-    cp -f "$STRATA_BIN_SRC" "$BIN_DEST/strata"
-    chmod +x "$BIN_DEST/strata"
-    echo "Установлен бинарник: strata -> $BIN_DEST/strata"
-else
-    echo "Ошибка: Не найден файл $STRATA_BIN_SRC!"
-    exit 1
-fi
+install_bin "$BIN_SRC/strata/strata" "strata"
 
 if [ -f "$STRATA_ASSETS_SRC/io.github.lgse.Strata.svg" ]; then
-    mkdir -p "$HOME/.local/share/icons/hicolor/scalable/apps"
-    cp -f "$STRATA_ASSETS_SRC/io.github.lgse.Strata.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.lgse.Strata.svg"
+    copy_asset "$STRATA_ASSETS_SRC/io.github.lgse.Strata.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.lgse.Strata.svg"
     ln -sf "io.github.lgse.Strata.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/strata.svg"
-    echo "Иконка установлена: ~/.local/share/icons/hicolor/scalable/apps/"
 fi
 
-# Ищем .desktop файл в assets/strata/ независимо от точного имени (io.github.lgse.Strata.desktop или strata.desktop)
 STRATA_DESKTOP_SRC=$(find "$STRATA_ASSETS_SRC" -maxdepth 1 -name "*.desktop" | head -n 1)
 if [ -n "$STRATA_DESKTOP_SRC" ] && [ -f "$STRATA_DESKTOP_SRC" ]; then
-    mkdir -p "$HOME/.local/share/applications"
     STRATA_DESKTOP_NAME="$(basename "$STRATA_DESKTOP_SRC")"
     STRATA_DESKTOP_DEST="$HOME/.local/share/applications/$STRATA_DESKTOP_NAME"
-    cp -f "$STRATA_DESKTOP_SRC" "$STRATA_DESKTOP_DEST"
+    copy_asset "$STRATA_DESKTOP_SRC" "$STRATA_DESKTOP_DEST"
     sed -i "s|/usr/bin/strata|$BIN_DEST/strata|g; s|^Exec=strata|Exec=$BIN_DEST/strata|" "$STRATA_DESKTOP_DEST"
-    echo "Ярлык установлен: $STRATA_DESKTOP_DEST"
 else
     echo "Ошибка: Не найден .desktop файл в $STRATA_ASSETS_SRC!"
     exit 1
 fi
 
 if [ -f "$STRATA_ASSETS_SRC/io.github.lgse.Strata.FileManager1.service" ]; then
-    mkdir -p "$HOME/.local/share/dbus-1/services"
     STRATA_DBUS_DEST="$HOME/.local/share/dbus-1/services/io.github.lgse.Strata.FileManager1.service"
-    cp -f "$STRATA_ASSETS_SRC/io.github.lgse.Strata.FileManager1.service" "$STRATA_DBUS_DEST"
+    copy_asset "$STRATA_ASSETS_SRC/io.github.lgse.Strata.FileManager1.service" "$STRATA_DBUS_DEST"
     sed -i "s|/usr/bin/strata|$BIN_DEST/strata|g; s|^Exec=strata|Exec=$BIN_DEST/strata|" "$STRATA_DBUS_DEST"
-    echo "Настроен D-Bus сервис: $STRATA_DBUS_DEST"
 fi
 
 if command -v xdg-mime >/dev/null 2>&1; then
@@ -310,33 +251,33 @@ if command -v xdg-mime >/dev/null 2>&1; then
     echo "Strata назначен файловым менеджером по умолчанию ($STRATA_DESKTOP_NAME)"
 fi
 
-gsettings set org.gnome.desktop.wm.preferences button-layout ':'
+echo ""
+echo "=================================================================="
+echo "=== Шаг 9: Настройка GTK и поведения крышки ноутбука ==="
+echo "=================================================================="
 
-#!/bin/sh
-set -e
+if command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.wm.preferences button-layout ':'
+    echo "Кнопки заголовков окон GTK скрыты."
+fi
 
-# --- Часть 1: выполняется от обычного пользователя ---
-gsettings set org.gnome.desktop.wm.preferences button-layout ':'
-
-# --- Часть 2: запрос пароля и выполнение от root ---
 sudo sh -s << 'EOF'
 set -e
 HANDLER="/etc/acpi/handler.sh"
 
-cp -n "$HANDLER" "${HANDLER}.bak"
+if [ -f "$HANDLER" ]; then
+    [ ! -f "${HANDLER}.bak" ] && cp "$HANDLER" "${HANDLER}.bak"
 
-sed -i '/^[[:space:]]*button\/lid)/,/^[[:space:]]*esac/ {
-    s/^\([[:space:]]*\)\(zzz\b\)/\1# \2/
-    s/^\([[:space:]]*\)\(logger "LID\)/\1# \2/
-}' "$HANDLER"
+    sed -i '/^[[:space:]]*button\/lid)/,/^[[:space:]]*esac/ {
+        s/^\([[:space:]]*\)\(zzz\b\)/\1# \2/
+        s/^\([[:space:]]*\)\(logger "LID\)/\1# \2/
+    }' "$HANDLER"
 
-if sv status acpid >/dev/null 2>&1; then
-    sv restart acpid
+    if sv status acpid >/dev/null 2>&1; then
+        sv restart acpid
+    fi
 fi
 EOF
-
-echo "Все настройки применены!"
-
 
 echo ""
 echo "=================================================================="
