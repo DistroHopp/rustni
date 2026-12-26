@@ -253,7 +253,7 @@ fi
 
 echo ""
 echo "=================================================================="
-echo "=== Шаг 9: Настройка GTK и поведения крышки ноутбука ==="
+echo "=== Шаг 9: Настройка GTK, крышки ноутбука и питания без пароля ==="
 echo "=================================================================="
 
 if command -v gsettings >/dev/null 2>&1; then
@@ -263,8 +263,9 @@ fi
 
 sudo sh -s << 'EOF'
 set -e
-HANDLER="/etc/acpi/handler.sh"
 
+# 1. Отключение сна при закрытии крышки в acpid
+HANDLER="/etc/acpi/handler.sh"
 if [ -f "$HANDLER" ]; then
     [ ! -f "${HANDLER}.bak" ] && cp "$HANDLER" "${HANDLER}.bak"
 
@@ -276,7 +277,30 @@ if [ -f "$HANDLER" ]; then
     if sv status acpid >/dev/null 2>&1; then
         sv restart acpid
     fi
+    echo "Поведение крышки в acpid обновлено."
 fi
+
+# 2. Управление питанием (reboot, poweroff, zzz) без пароля и префикса sudo
+mkdir -p /etc/sudoers.d /usr/local/bin
+
+cat > /etc/sudoers.d/power.tmp << 'SUDO_EOF'
+%wheel ALL=(ALL) NOPASSWD: /usr/bin/reboot, /usr/bin/poweroff, /usr/bin/zzz
+SUDO_EOF
+chmod 0440 /etc/sudoers.d/power.tmp
+
+if visudo -cf /etc/sudoers.d/power.tmp >/dev/null 2>&1; then
+    mv -f /etc/sudoers.d/power.tmp /etc/sudoers.d/power
+else
+    rm -f /etc/sudoers.d/power.tmp
+    echo "Ошибка: Некорректный синтаксис sudoers!"
+    exit 1
+fi
+
+for cmd in reboot poweroff zzz; do
+    printf '#!/bin/sh\nexec /usr/bin/sudo /usr/bin/%s "$@"\n' "$cmd" > "/usr/local/bin/$cmd"
+    chmod 0755 "/usr/local/bin/$cmd"
+done
+echo "Обёртки питания (reboot, poweroff, zzz) установлены в /usr/local/bin."
 EOF
 
 echo ""
