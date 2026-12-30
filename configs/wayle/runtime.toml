@@ -1,0 +1,55 @@
+[bar]
+scale = 0.8999999761581421
+
+[[bar.layout]]
+monitor = "*"
+show = true
+left = [
+    "dashboard",
+    "weather",
+    "ram",
+    "niri-workspaces",
+]
+center = [
+    "keyboard-input",
+    "clock",
+]
+right = [
+    "systray",
+    "network",
+    "volume",
+    "bluetooth",
+    "battery",
+    "notifications",
+]
+
+[styling.palette]
+bg = "#0a0a0a"
+surface = "#161616"
+elevated = "#1f1f1f"
+fg = "#f2f4f8"
+fg-muted = "#a8aab1"
+primary = "#78a9ff"
+red = "#ee5396"
+yellow = "#08bdba"
+green = "#25be6a"
+blue = "#33b1ff"
+
+[modules.battery]
+label-show = false
+
+[modules.bluetooth]
+label-show = false
+
+[modules.clock]
+format = "%a %b %d %H:%M:%S"
+
+[modules.dashboard]
+dropdown-reboot-command = "sudo -n reboot"
+dropdown-poweroff-command = "sudo -n poweroff"
+
+[modules.ram]
+format = "{{ used_gib }}"
+
+[modules.weather]
+location = "Moscow"

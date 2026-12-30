@@ -1,0 +1,19 @@
+# See the full configuration reference: https://rioterm.com/docs/config
+
+# Отключает окно подтверждения при закрытии (обязательно в самом верху файла)
+
+confirm-before-quit = false
+[fonts]
+# Стандартный размер — 14 или 16, поставьте нужное число
+size = 16
+[bindings]
+keys = [
+  # Базовые комбинации для русской раскладки (пример для Linux/Windows)
+  { key = "с", with = "control | shift", action = "Copy" },
+  { key = "м", with = "control | shift", action = "Paste" },
+  { key = "е", with = "control | shift", action = "CreateTab" },
+  { key = "ц", with = "control | shift", action = "CloseTab" },
+  { key = "т", with = "control | shift", action = "CreateWindow" },
+  { key = "а", with = "control | shift", action = "SearchForward" },
+  { key = "з", with = "control | shift", action = "OpenCommandPalette" },
+]

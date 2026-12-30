@@ -1,0 +1,91 @@
+# xdg-desktop-portal-gpui configuration.
+#
+# Install as $XDG_CONFIG_HOME/xdg-desktop-portal-gpui/config.toml (usually
+# ~/.config/xdg-desktop-portal-gpui/config.toml). The file is reloaded when it is
+# saved; changed settings are announced to running applications. A file that
+# does not parse is ignored with a warning in the log and the previous
+# configuration stays in effect.
+
+# Appearance, published as the org.freedesktop.appearance settings.
+# Every key is optional. Left unset (or "auto"), a value comes from the first source that has
+# one, in this order:
+#  1. this file;
+#  2. the Mandara shell (~/.config/mandara): dark or light from its theme mode, the accent
+#     colour from its palette, contrast and reduced motion from its settings;
+#  3. the desktop-neutral settings files, for sessions without Mandara or for what Mandara
+#     leaves open: GTK's gtk-4.0/settings.ini and gtk-3.0/settings.ini (dark from
+#     gtk-application-prefer-dark-theme or a theme name ending in -dark or :dark, reduced
+#     motion from gtk-enable-animations) and KDE's kdeglobals (dark or light from the window
+#     colour of the applied colour scheme, the accent colour, reduced motion from
+#     AnimationDurationFactor = 0). On Plasma kdeglobals comes first, elsewhere GTK's files do;
+#  4. "no preference".
+# follow-mandara = false skips source 2, follow-desktop = false skips source 3.
+[appearance]
+# follow-mandara = true
+# follow-desktop = true
+
+# "auto", "default" (no preference), "dark" or "light"
+# color-scheme = "auto"
+
+# "auto", "#rrggbb", or [red, green, blue] with each channel from 0 to 1
+# accent-color = "#3584e4"
+
+# "auto", "normal" or "high"
+# contrast = "auto"
+
+# "auto", true (reduce motion) or false
+# reduced-motion = "auto"
+
+# While follow-mandara is on, two more namespaces are published from Mandara, live:
+#  - io.github.m0rf30.Palette: bg, fg, panel, surface, surface-raised, titlebar, border,
+#    accent, accent-fg, success, warning, error (and name), as "#rrggbb" or "#rrggbbaa",
+#    from ~/.config/gtk-4.0/mandara-colors.css.
+#  - org.gnome.desktop.interface: text-scaling-factor, font-name ("<ui_font> 11") and
+#    monospace-font-name from Mandara's [typography]; cursor-theme and cursor-size from
+#    [compositor.input.cursor], else XCURSOR_THEME / XCURSOR_SIZE of this process.
+# While follow-desktop is on, org.gnome.desktop.interface also gets gtk-theme (gtk-theme-name),
+# icon-theme, font-name, cursor-theme and cursor-size from the GTK settings files (the cursor
+# also from XCURSOR_THEME / XCURSOR_SIZE); Mandara's keys win where both exist.
+# Keys set in [settings."<namespace>"] below override them one by one. With
+# follow-mandara = false the Palette namespace is not published, nor the keys from Mandara.
+# [settings."io.github.m0rf30.Palette"]
+# accent = "#d8bafb"
+
+# Any other setting an application reads from the Settings portal. Quote the
+# namespace. Values map to D-Bus types: strings "s", integers "i", floats "d",
+# booleans "b", arrays "a" of their elements, tables "a{sv}".
+# [settings."org.gnome.desktop.interface"]
+# gtk-theme = "adw-gtk3-dark"
+# icon-theme = "Papirus"
+# cursor-theme = "Adwaita"
+# cursor-size = 24
+# font-name = "Inter 11"
+# monospace-font-name = "JetBrains Mono 10"
+# text-scaling-factor = 1.0
+# clock-format = "24h"
+
+# Wallpaper portal. Applications set the picture through the portal; it is copied to
+# $XDG_DATA_HOME/backgrounds first. The picture is applied by the first of these that works:
+#  1. command, below (the desktop picture) and lock-command (the lock screen picture);
+#  2. the Mandara shell, when its `mandara` command exists and the shell runs;
+#  3. what the session offers: awww or swww when their daemon runs, sway (output * bg),
+#     Hyprland with hyprpaper (hyprctl hyprpaper), KDE Plasma (plasma-apply-wallpaperimage),
+#     GNOME and Cinnamon (gsettings).
+# The lock screen is only set through lock-command or Mandara. Without either, a request for
+# the lock screen alone fails, and one for both sets the desktop picture and logs that the
+# lock screen was left alone.
+# A command is an array: the program, then its arguments, where {path} is replaced with the
+# picture's path. It runs directly, not through a shell, and must contain {path}.
+[wallpaper]
+# command = ["swaybg-set", "{path}"]
+# lock-command = ["my-lock-wallpaper", "--image", "{path}"]
+
+# Desktop lockdown, served as the Lockdown portal backend. All default to false.
+[lockdown]
+# disable-printing = false
+# disable-save-to-disk = false
+# disable-application-handlers = false
+# disable-location = false
+# disable-camera = false
+# disable-microphone = false
+# disable-sound-output = false
